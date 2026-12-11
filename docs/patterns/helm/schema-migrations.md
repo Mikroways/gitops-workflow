@@ -64,8 +64,29 @@ Proponemos entonces, utilizar una característica de Helm, que permite manipular
 estos escenarios de una forma más ordenada. Es a través de los [Helm Chart hooks](https://helm.sh/docs/topics/charts_hooks/).
 Con ellos, podemos crear manifiestos durante etapas propias del despliegue,
 previas y posteriores a los eventos de install, delete, upgrade y rollback. De
-esta forma, podemos utilizar un pre-install y pre-upgrade hook para disparar un
-Job que corra las migraciones una única vez, antes de realizar el despliegue. Si
-el Job termina de forma correcta, se procederá entonces con el despliegue. Sino,
-se cancelará. Por esta razón, creemos que el uso de **Helm Chart Hooks es un
-patrón** a considerar para aplicar migraciones de bases de datos.
+esta forma, podemos utilizar un hook post-install y post-upgrade para disparar
+un Job que corra las migraciones una única vez por despliegue. Por esta razón,
+creemos que el uso de **Helm Chart Hooks es un patrón** a considerar para
+aplicar migraciones de bases de datos.
+
+```yaml
+metadata:
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+```
+
+## Por qué post y no pre
+
+Con Argo CD, un hook pre-install o pre-upgrade corre en la fase PreSync, antes
+de crear cualquier otro recurso del chart. En la primera instalación, el Job
+necesita la ServiceAccount, el ConfigMap y el Secret del chart, que todavía no
+existen: el pod del Job no arranca y el sync queda colgado. Argo CD tampoco
+distingue install de upgrade: combinar post-install con pre-upgrade corre el
+Job dos veces en cada sync.
+
+Este patrón tiene un costo. Los pods nuevos arrancan antes de que termine la
+migración, y si el Job falla, el despliegue no se cancela: el sync queda en
+error con la versión nueva ya corriendo. Por eso las migraciones tienen que ser
+compatibles entre versiones inmediatas, como se explica más arriba.
