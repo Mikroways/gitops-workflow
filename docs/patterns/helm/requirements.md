@@ -13,11 +13,17 @@ simultánea, por lo que no existe un orden de prioridades entre esos manifiestos
 Un ejemplo claro del tipo de requerimientos al que nos referimos aquí sería una
 base de datos que debe existir previo al despliegue del chart. Si aplicamos el
 **_patrón de usar un Helm Chart hook_** para correr las migraciones de la base
-de datos, este hook será de **pre-install** y **pre-upgrade**. El problema surge
-en el **pre-install**, ya que antes de instalar el Chart, intentará correr un
-Job que conecte con la base de datos. Si la base de datos es una dependencia, no
-se instalará hasta que el _Job del Hook no finalice exitosamente_. Sin embargo,
-este hook siempre fallará si no hay base de datos a la que conectarse.
+de datos, este hook será de **post-install** y **post-upgrade**. El hook ya no
+bloquea la instalación de la base de datos: el Job corre después de crear los
+recursos del chart y de sus dependencias. Sin embargo, la base de datos como
+dependencia sigue teniendo problemas:
+
+* La aplicación arranca al mismo tiempo que la base de datos. Hasta que la base
+  de datos está lista, la aplicación no puede conectarse.
+* Con Helm sin `--wait`, el Job de la migración puede correr antes de que la
+  base de datos esté lista. El Job falla o tiene que reintentar.
+* La base de datos tiene el ciclo de vida del chart. Si se desinstala el chart,
+  o se borra la aplicación de Argo CD, también se borra la base de datos.
 
 Este es un ejemplo de un requerimiento que no podemos resolver dentro del mismo
 chart. Debe existir un **momento previo donde desplegar los requerimientos**.
