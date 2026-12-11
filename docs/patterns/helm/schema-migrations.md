@@ -64,8 +64,45 @@ Proponemos entonces, utilizar una característica de Helm, que permite manipular
 estos escenarios de una forma más ordenada. Es a través de los [Helm Chart hooks](https://helm.sh/docs/topics/charts_hooks/).
 Con ellos, podemos crear manifiestos durante etapas propias del despliegue,
 previas y posteriores a los eventos de install, delete, upgrade y rollback. De
-esta forma, podemos utilizar un pre-install y pre-upgrade hook para disparar un
-Job que corra las migraciones una única vez, antes de realizar el despliegue. Si
-el Job termina de forma correcta, se procederá entonces con el despliegue. Sino,
-se cancelará. Por esta razón, creemos que el uso de **Helm Chart Hooks es un
-patrón** a considerar para aplicar migraciones de bases de datos.
+esta forma, podemos utilizar un hook `post-install,post-upgrade` para disparar
+un Job que corra las migraciones una única vez por despliegue. Por esta razón,
+creemos que el uso de **Helm Chart Hooks es un patrón** a considerar para
+aplicar migraciones de bases de datos.
+
+## Por qué `post-install` y `post-upgrade`
+
+El Job usa la ServiceAccount, el ConfigMap y el Secret del chart. Por eso corre
+después de crear o actualizar los recursos del chart:
+
+* Con `pre-install`, en la primera instalación esos recursos todavía no
+  existen. El pod del Job no se crea, y el install queda esperando hasta el
+  timeout.
+* Con Argo CD, `pre-install` y `pre-upgrade` se convierten en `PreSync`. Esta
+  fase corre antes de crear cualquier recurso del chart. Por eso el primer sync
+  se cuelga.
+* Con `pre-upgrade`, el Job lee los valores anteriores del ConfigMap y del
+  Secret, porque corre antes de que se actualicen.
+* Argo CD no distingue una instalación de un upgrade. Convierte
+  `post-install` y `post-upgrade` en `PostSync`, que corre en cada sync.
+
+La anotación queda así:
+
+```yaml
+annotations:
+  "helm.sh/hook": post-install,post-upgrade
+  "helm.sh/hook-weight": "-5"
+  "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+```
+
+!!! warning "El costo: la versión nueva arranca antes de la migración"
+    Con un hook `post-*`, los pods de la versión nueva arrancan antes de que
+    corra la migración. Con Argo CD, `PostSync` corre cuando los pods nuevos
+    ya están Ready. Con Helm, el Job puede correr mientras los pods nuevos
+    todavía arrancan, salvo que uses `--wait`. Si la migración falla, la
+    versión nueva queda desplegada con el esquema anterior. Por eso la versión
+    nueva tiene que funcionar con el esquema anterior, y la readiness no
+    consulta el esquema. Es la regla de migraciones compatibles entre
+    versiones consecutivas de esta página.
+
+El [marco técnico de contenedores de Mikroways](https://gitlab.com/mikroways/documentacion/marcos-tecnicos/marco-tecnico-contenedores)
+tiene el Job completo, en `docs/especificaciones-tecnicas/helm/hooks.md`.
